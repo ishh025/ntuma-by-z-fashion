@@ -11,7 +11,7 @@ nav{margin:24px 0;gap:6px}nav button{background:transparent;border:0}article,.ca
 .stats .card{flex:1;min-width:155px}.card b{display:block;font:30px Georgia;color:var(--w);margin-top:10px}
 small,label{display:block;color:#726264;font-size:13px}input,select{display:block;color:#251921}
 form{align-items:end}form b,.grow{flex:1;min-width:165px}form input[type=number]{width:128px}
-.auth{max-width:420px;margin:10vh auto;padding:30px}.auth *{width:100%}
+.auth{max-width:420px;margin:10vh auto;padding:30px}.auth form,.auth label,.auth input,.auth button{width:100%}
 #alert{position:sticky;top:0;background:#ffebcf;color:#64210e;z-index:1;text-align:center}#alert:not(:empty){padding:12px}
 .tag{font-size:13px;background:#f4e8db;color:#723820;padding:4px 10px;border-radius:15px}p{overflow-wrap:anywhere}
 @media(max-width:650px){main{margin:20px auto}header{font-size:13px}nav{gap:0}nav button{padding:9px}h1{font-size:30px}article{padding:14px}.card b{font-size:22px}.stats{gap:6px}.stats .card{min-width:130px;padding:12px}form b{min-width:100%}}
@@ -30,14 +30,29 @@ async function api(path,body={}){
 }
 window.onunhandledrejection=e=>notice.textContent=e.reason.message
 async function start(){
- const {user,initial}=await api('session')
+ const {user,googleClientId,nonce}=await api('session')
  if(user)return refresh()
- main.innerHTML=`<article class="auth"><h1>${initial?'Set up owner':'Staff sign in'}</h1>
- <p>${initial?'Use the OWNER_SETUP_KEY secret configured in Cloudflare to create the first owner account.':'Use your owner or branch manager account.'}</p>
- <form data-action="${initial?'setup':'login'}">${initial?'<label>One-time key<input type=password name=key required autocomplete=off></label>':''}
- <label>Username<input name=login required autocomplete=username pattern="[a-z0-9._-]{3,32}" placeholder="Lowercase letters or numbers"></label>
- <label>Password<input name=password type=password minlength=12 maxlength=128 required autocomplete="${initial?'new':'current'}-password" placeholder="12 characters minimum"></label>
- <button class="primary">${initial?'Create owner account':'Sign in'}</button></form></article>`
+ main.innerHTML=`<article class="auth"><h1>Staff sign in</h1>
+ <h2>Store owner</h2><div id="googleLogin" role="status"></div>
+ <hr style="margin:26px 0;border:0;border-top:1px solid #ddd4cc">
+ <h2>Branch manager</h2>
+ <form data-action="login">
+ <label>Username<input name=login required autocomplete=username pattern="[a-z0-9._-]{3,32}"></label>
+ <label>Password<input name=password type=password minlength=12 maxlength=128 required autocomplete=current-password></label>
+ <button class="primary">Sign in</button></form></article>`
+ const box=document.querySelector('#googleLogin')
+ if(!googleClientId||!nonce){box.textContent='Google sign-in is awaiting configuration.';return}
+ box.textContent='Loading Google sign-in…'
+ const script=document.createElement('script')
+ script.src='https://accounts.google.com/gsi/client'
+ script.onerror=()=>box.textContent='Unable to load Google sign-in. Reload to retry.'
+ script.onload=()=>{
+  google.accounts.id.initialize({client_id:googleClientId,nonce,auto_select:false,
+   callback:async ({credential})=>{await api('google',{credential});notice.textContent='';await refresh()}})
+  box.replaceChildren()
+  google.accounts.id.renderButton(box,{theme:'outline',size:'large',width:Math.min(box.clientWidth,350)})
+ }
+ document.head.append(script)
 }
 async function refresh(){
  data=await api('dashboard')
@@ -93,7 +108,7 @@ async function act(action,d){
  await api(action,d)
  if(action==='branch')branch=0
  await refresh()
- notice.textContent=['login','setup'].includes(action)?'':'Changes saved'
+ notice.textContent=action==='login'?'':'Changes saved'
 }
 document.addEventListener('submit',async e=>{
  e.preventDefault()
