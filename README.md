@@ -24,7 +24,11 @@ Orders are saved as pending before WhatsApp opens. Confirm with the customer bef
 
 ## Catalog management
 
-Sign in as owner and open Products. Add a unique SKU or leave it blank for automatic assignment. A SKU stays fixed to preserve stock and order history. Choose a category or create one inline, add up to five pictures and select a cover. Browser uploads are resized to WebP and stored in the Worker database. HTTPS image links stay on their original host. Enter sizes and colours as comma-separated lists. Publish to list the product or leave it hidden to save a draft. Unpublishing preserves previous orders. Previously viewed pictures can remain cached.
+Open Products as the owner or a branch manager. Managers can publish products, edit pictures, stock and prices, manage categories and customize their own storefront. Only the owner manages Team and Branches. Owners can select one branch or use All branches to edit shared defaults. Editing a listing or storefront locally saves a branch copy that takes precedence over later shared edits. Stock and sale prices are always per branch.
+
+Customers can open a product and choose Negotiate price to prepare a WhatsApp message to the shared store number. Negotiations happen in WhatsApp. Offers do not create orders or change checkout prices.
+
+Add a unique SKU or leave it blank for automatic assignment. A SKU stays fixed to preserve stock and order history. Choose a category or create one inline, add up to five pictures and select a cover. Browser uploads are resized to WebP and stored in the Worker database. HTTPS image links stay on their original host. Enter sizes and colours as comma-separated lists. Publish to list the product or leave it hidden to save a draft. Unpublishing preserves previous orders. Previously viewed pictures can remain cached.
 
 Base prices apply to new branches. Changes to the base price also update matching branch prices in the editor. Review all branch rows before saving. Branches start with zero units for new products unless you specify quantities. Branch managers retain their existing stock controls. Categories can be renamed or removed when empty. Storefront controls announcement, headline, subtitle, small heading and accent colour.
 

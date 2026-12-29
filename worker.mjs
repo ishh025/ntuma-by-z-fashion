@@ -91,7 +91,7 @@ function api(path,d,sid,cookie){
  const branches=rows('SELECT * FROM branches ORDER BY id')
  const branch=Number(d.branch||user?.branch||1)
  check(branches.some(b=>b.id===branch),'Branch not found')
- if(path==='catalog')return {branches,products:catalog(branch),settings:products.settings()}
+ if(path==='catalog')return {branches,products:catalog(branch),settings:products.settings(branch)}
  if(path==='order'){
  check(Array.isArray(d.cart)&&d.cart.length>0&&d.cart.length<=100)
  const products=catalog(branch)
@@ -119,12 +119,13 @@ function api(path,d,sid,cookie){
  check(user,'Sign in again.',401)
  check(owner||branch===user.branch,'Access denied',403)
  const log=(msg,location=branch)=>run('INSERT INTO activity(branch,actor,action) VALUES(?,?,?)',location,user.login,msg)
+ const target=owner&&!d.branch?0:branch
  if(path==='dashboard'){
  const scope=owner?0:branch
- const items=products.list(),bySku=new Map(items.map(p=>[p.sku,p]))
- return {user,...(owner?{products:items,categories:products.categories(),settings:products.settings()}:{}),branches:owner?branches:branches.filter(b=>b.id===branch),
+ const items=products.list(target),bySku=new Map(branches.flatMap(b=>products.list(b.id).map(p=>[b.id+":"+p.sku,p])))
+ return {user,products:items,categories:products.categories(target),settings:products.settings(target),branches:owner?branches:branches.filter(b=>b.id===branch),
  users:owner?rows('SELECT login,branch,active FROM users WHERE branch IS NOT NULL'):[],
- stock:rows('SELECT * FROM stock WHERE ?=0 OR branch=?',scope,scope).map(r=>({...r,name:bySku.get(r.sku)?.name||r.sku,active:bySku.get(r.sku)?.active})),
+ stock:rows('SELECT * FROM stock WHERE ?=0 OR branch=?',scope,scope).map(r=>({...r,name:bySku.get(r.branch+":"+r.sku)?.name||r.sku,active:bySku.get(r.branch+":"+r.sku)?.active})),
  orders:rows('SELECT * FROM orders WHERE ?=0 OR branch=? ORDER BY rowid DESC',scope,scope).map(o=>({...o,details:JSON.parse(o.details)})),
  activity:rows('SELECT * FROM activity WHERE ?=0 OR branch=? ORDER BY rowid DESC LIMIT 200',scope,scope)}
  }
@@ -132,7 +133,7 @@ function api(path,d,sid,cookie){
  const old=one('SELECT * FROM stock WHERE branch=? AND sku=?',branch,str(d.sku))
  check(old&&old.qty===d.previous&&old.price===d.oldPrice,'Stock changed. Refresh and try again.',409)
  check(Number.isInteger(d.qty)&&d.qty>=0&&d.qty<=1000000&&Number.isInteger(d.price)&&d.price>0&&d.price<=1e9)
- check(owner||old.price===d.price,'Only the owner can change prices.',403)
+
  run('UPDATE stock SET qty=?,price=? WHERE branch=? AND sku=?',d.qty,d.price,branch,d.sku)
  log(d.sku+' • '+old.qty+' → '+d.qty+' units • '+old.price+' → '+d.price+' RWF')
  }else if(path==='status'){
@@ -144,10 +145,10 @@ function api(path,d,sid,cookie){
  }
  run('UPDATE orders SET status=? WHERE id=?',d.status,d.id);log('#'+d.id.slice(0,8)+' • '+d.status)
  }else{
- check(owner,'Owner only',403)
- if(path==='product')products.editProduct(d,branches,log)
- else if(path==='category')products.editCategory(d,log)
- else if(path==='customize')products.customize(d,log)
+ if(!['product','category','customize'].includes(path))check(owner,'Owner only',403)
+ if(path==='product')products.editProduct(d,target?branches.filter(b=>b.id===target):branches,log,target)
+ else if(path==='category')products.editCategory(d,log,target)
+ else if(path==='customize')products.customize(d,log,target)
  else if(path==='branch'){
  const id=addBranch(str(d.name,40),str(d.address,160))
  run('INSERT INTO activity(branch,actor,action) VALUES(?,?,?)',id,user.login,'Branch created')
@@ -166,8 +167,8 @@ function api(path,d,sid,cookie){
   try{
    const sid=req.headers.get('cookie')?.match(/(?:^|; )ntuma=([a-f0-9]+)/)?.[1]||''
    if(req.method==='GET'){
-    const image=this.photo(new URL(req.url).pathname.split('/').pop())
-    if(!image||(!image.active&&this.handle('session',{},sid).user?.branch!==null))return new Response(null,{status:404})
+    const image=this.photo(new URL(req.url).pathname.split('/').pop(),sid?this.handle('session',{},sid).user:null)
+    if(!image)return new Response(null,{status:404})
     return new Response(image.bytes,{headers:{'Content-Type':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':image.active?'public, max-age=3600':'private, no-store'}})
    }
    const body=await req.text()

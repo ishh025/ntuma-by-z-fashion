@@ -10,7 +10,7 @@ function catalogPanel(){
  <article class=row><input type=search id=itemSearch class=grow placeholder="Find by name or SKU" aria-label="Find products" oninput="filterItems()">
  <select id=itemCat aria-label="Filter by category" onchange="filterItems()"><option value="">All categories</option>${categoryOptions()}</select>
  <select id=itemState aria-label="Visibility" onchange="filterItems()"><option value="">Any status</option><option>Published</option><option>Hidden</option></select></article>
- <small>Details are shared across branches. Stock and prices are set per location.</small>
+ <small>Stock and prices are set per location.</small>
  ${data.products.map((p,i)=>{
  const available=data.stock.filter(r=>r.sku===p.sku&&scoped(r))
  return `<article class="row productRow">${productThumb(p.image_url)}
@@ -32,6 +32,7 @@ function catalogPanel(){
  ${inputField('Announcement','announcement',s.announcement,90,'required')}${inputField('Headline','title',s.title,35,'required')}
  ${inputField('Small heading','kicker',s.kicker,30,'required')}${inputField('Subtitle','subtitle',s.subtitle,100,'required')}
  ${inputField('Accent colour','accent',s.accent,7,'type=color style="height:48px;width:100%"')}
+ <div class=row>${[['Evergreen','#123c34'],['Midnight','#19283f'],['Bordeaux','#69192d'],['Espresso','#42312a']].map(([name,color])=>`<button type=button style="background:${color};color:white" onclick="this.form.accent.value='${color}';previewTheme(this.form)">${name}</button>`).join('')}</div>
  <button class=primary>Publish changes</button></form></article>
  <div id=theme><div></div><section><small></small><h2></h2><p></p></section></div>`
  }
@@ -76,7 +77,7 @@ async function compress(file){
 function editItem(index){
  const p=data.products[index]||{images:[],version:0},creating=!p.version
  const images=p.images.slice()
- const stock=data.branches.map(b=>data.stock.find(r=>r.branch===b.id&&r.sku===p.sku)||{branch:b.id,qty:0,price:''})
+ const stock=data.branches.filter(b=>!branch||b.id===branch).map(b=>data.stock.find(r=>r.branch===b.id&&r.sku===p.sku)||{branch:b.id,qty:0,price:''})
  editor.innerHTML=`<form id=itemForm>
  <div class="row editorBar"><h2 id=editorTitle class=grow>${creating?'New product':'Edit product'}</h2><button type=button id=cancel>Cancel</button><button id=saveItem class=primary>Save product</button></div>
  <div id=itemError role=alert></div>
@@ -96,8 +97,8 @@ function editItem(index){
  <label>Upload photos<input id=upload type=file multiple accept="image/jpeg,image/png,image/webp"></label>
  <div class=row><input id=photoLink class=grow aria-label="Photo URL" placeholder="https://…"><button type=button id=addLink>Add link</button></div>
  <h3>Pricing &amp; availability</h3>
- <div class=row>${inputField('Base price (RWF)','sell_price',p.sell_price,12,'type=number min=1 max=1000000000 required')}<button type=button id=apply>Apply price to all branches</button></div>
- <small>Changing the base price updates matching prices and sets the default for new branches. Stock is shared across sizes and colours within each branch.</small>
+ <div class=row>${inputField('Base price (RWF)','sell_price',p.sell_price,12,'type=number min=1 max=1000000000 required')}<button type=button id=apply>${branch?'Apply price':'Apply price to all branches'}</button></div>
+ <small>Changing the base price updates matching prices. Stock is shared across sizes and colours within each branch.</small>
  ${stock.map((s,i)=>`<div class="row stockLine"><b class=grow>${label(s.branch)}</b>${inputField('Units','qty'+i,s.qty,8,'type=number min=0 max=1000000 required')}${inputField('Price (RWF)','price'+i,s.price,12,'type=number min=1 max=1000000000 placeholder="Base price"')}</div>`).join('')}
  <h3>Visibility</h3>
  <label class=row><input type=checkbox name=active ${p.active?'checked':''}>Published · show on the storefront</label>
@@ -152,7 +153,7 @@ function editItem(index){
   const inventory=stock.map((s,i)=>({branch:s.branch,qty:+d['qty'+i],price:+(d['price'+i]||d.sell_price),oldQty:s.qty,oldPrice:s.price}))
   const btn=get('saveItem');btn.disabled=true;err.textContent='Saving…'
   try{
-   await api('product',{...d,sku:d.sku.trim()||'NT-'+crypto.randomUUID().slice(0,8),version:p.version,images,inventory,
+   await api('product',{...d,branch,sku:d.sku.trim()||'NT-'+crypto.randomUUID().slice(0,8),version:p.version,images,inventory,
     active:f.active.checked,featured:f.featured.checked,sell_price:+d.sell_price,
     newCategory:d.categoryId==='new'?d.newCategory:'',categoryId:+d.categoryId})
    editor.close();notice.textContent='Product saved';await refresh()

@@ -1,4 +1,4 @@
-const cacheName='ntuma-store-2',assets=['/','/app.webmanifest','/192.png','/512.png']
+const cacheName='ntuma-store-3',assets=['/','/app.webmanifest','/192.png','/512.png']
 self.addEventListener('install',e=>e.waitUntil(caches.open(cacheName).then(c=>c.addAll(assets)).then(()=>self.skipWaiting())))
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  for(const name of await caches.keys())if(name.startsWith('ntuma-store-')&&name!==cacheName)await caches.delete(name)
