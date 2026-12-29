@@ -1,0 +1,79 @@
+[
+  {
+    "sku": "ZF-001",
+    "name": "Luxury Nida Abaya & Shayla",
+    "category": "Muslim Fashion",
+    "sell_price": 28000,
+    "image_url": "https://i.ibb.co/67DHFtct/Whats-App-Image-2025-08-07-at-6-50-37-PM-1-4bd1a678-581a-41d1-9746-c03c312cc805.jpg",
+    "sizes": "M, L, XL",
+    "colors": "Black, Emerald, Navy",
+    "stock_qty": 3,
+    "badge": ""
+  },
+  {
+    "sku": "ZF-002",
+    "name": "Pleated Campus Maxi Dress",
+    "category": "Dresses",
+    "sell_price": 22000,
+    "image_url": "https://unsplash.com",
+    "sizes": "S, M, L, XL",
+    "colors": "Terracotta, Cream, Black",
+    "stock_qty": 7,
+    "badge": ""
+  },
+  {
+    "sku": "ZF-003",
+    "name": "Structured Mini Bag",
+    "category": "Bags",
+    "sell_price": 18000,
+    "image_url": "https://i.ibb.co/TXFpc2G/063103f92228a94c196b2ee69342b169.jpg",
+    "sizes": "One Size",
+    "colors": "Tan, Black, White",
+    "stock_qty": 5,
+    "badge": ""
+  },
+  {
+    "sku": "ZF-004",
+    "name": "Comfort Block Heel Sandals",
+    "category": "Shoes",
+    "sell_price": 20000,
+    "image_url": "https://unsplash.com",
+    "sizes": "37, 38, 39, 40, 41",
+    "colors": "Gold, Black, Nude",
+    "stock_qty": 0,
+    "badge": ""
+  },
+  {
+    "sku": "ZF-005",
+    "name": "Abcd",
+    "category": "Shoes",
+    "sell_price": 20000,
+    "image_url": "https://i.ibb.co/vx3WjBcr/Flat-Sandals-Woman-Beach-Shoes.jpg",
+    "sizes": "37, 38, 39, 40, 42",
+    "colors": "Gold, Black, Nude",
+    "stock_qty": 2,
+    "badge": ""
+  },
+  {
+    "sku": "ZF-006",
+    "name": "Test product name",
+    "category": "Shoes",
+    "sell_price": 21000,
+    "image_url": "https://i.ibb.co/XRXsBn8/lightweight-womens-barefoot-flat-shoes-black.jpg",
+    "sizes": "37, 38, 39, 40, 43",
+    "colors": "Gold, Black, Nude",
+    "stock_qty": 0,
+    "badge": ""
+  },
+  {
+    "sku": "ZF-007",
+    "name": "Test product",
+    "category": "Shoes",
+    "sell_price": 30000,
+    "image_url": "https://i.ibb.co/bMWZXSkk/ceb3aea153e18e7d8a43bc35c06a22d1.jpg",
+    "sizes": "37, 38, 39, 40, 44",
+    "colors": "Gold, Black, Nude",
+    "stock_qty": 0,
+    "badge": ""
+  }
+]

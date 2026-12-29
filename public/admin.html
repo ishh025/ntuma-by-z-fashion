@@ -1,0 +1,107 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NTUMA • Store management</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f8f6f1;color:#2e2023;font:15px/1.5 system-ui;--w:#661b30}
+header,nav,.row,.stats,form{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header{background:var(--w);color:white;padding:20px 6%}header b{font: bold 25px Georgia;letter-spacing:3px}header a{color:inherit;margin-left:auto}
+main{width:min(1160px,92%);margin:40px auto}h1,h2{font:normal 38px Georgia;margin:12px 0}h2{font-size:25px}
+button,select,input{font:inherit;border:1px solid #ddd4cc;padding:10px 14px;border-radius:7px;background:white;color:inherit;max-width:100%}
+button{cursor:pointer;color:var(--w);font-weight:600}button:hover{background:#f7ebed}button.primary,.active{color:white;background:var(--w)}
+nav{margin:24px 0;gap:6px}nav button{background:transparent;border:0}article,.card{background:white;padding:20px;border:1px solid #e6dfda;border-radius:12px;margin:10px 0}
+.stats .card{flex:1;min-width:155px}.card b{display:block;font:30px Georgia;color:var(--w);margin-top:10px}
+small,label{display:block;color:#726264;font-size:13px}input,select{display:block;color:#251921}
+form{align-items:end}form b,.grow{flex:1;min-width:165px}form input[type=number]{width:128px}
+.auth{max-width:420px;margin:10vh auto;padding:30px}.auth *{width:100%}
+#alert{position:sticky;top:0;background:#ffebcf;color:#64210e;z-index:1;text-align:center}#alert:not(:empty){padding:12px}
+.tag{font-size:13px;background:#f4e8db;color:#723820;padding:4px 10px;border-radius:15px}p{overflow-wrap:anywhere}
+@media(max-width:650px){main{margin:20px auto}header{font-size:13px}nav{gap:0}nav button{padding:9px}h1{font-size:30px}article{padding:14px}.card b{font-size:22px}.stats{gap:6px}.stats .card{min-width:130px;padding:12px}form b{min-width:100%}}
+</style>
+<header><b>NTUMA</b> Store management <a href="/">View shop ↗</a></header><div id="alert" role="alert"></div><main>Loading…</main>
+<script>
+const main=document.querySelector('main'),notice=document.querySelector('#alert')
+const h=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const money=x=>x.toLocaleString()+' RWF'
+let data,branch=0,tab='Overview',filter='All'
+async function api(path,body={}){
+ const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const result=await r.json()
+ if(!r.ok){if(r.status===401&&data){data=null;main.innerHTML='';start()}throw Error(result.error)}
+ return result
+}
+window.onunhandledrejection=e=>notice.textContent=e.reason.message
+async function start(){
+ const {user,initial}=await api('session')
+ if(user)return refresh()
+ main.innerHTML=`<article class="auth"><h1>${initial?'Set up owner':'Staff sign in'}</h1>
+ <p>${initial?'Use the OWNER_SETUP_KEY secret configured in Cloudflare to create the first owner account.':'Use your owner or branch manager account.'}</p>
+ <form data-action="${initial?'setup':'login'}">${initial?'<label>One-time key<input type=password name=key required autocomplete=off></label>':''}
+ <label>Username<input name=login required autocomplete=username pattern="[a-z0-9._-]{3,32}" placeholder="Lowercase letters or numbers"></label>
+ <label>Password<input name=password type=password minlength=12 maxlength=128 required autocomplete="${initial?'new':'current'}-password" placeholder="12 characters minimum"></label>
+ <button class="primary">${initial?'Create owner account':'Sign in'}</button></form></article>`
+}
+async function refresh(){
+ data=await api('dashboard')
+ if(data.user.branch)branch=data.user.branch
+ render()
+}
+const label=id=>h(data.branches.find(b=>b.id===id)?.name||'All branches')
+const options=()=>data.branches.map(b=>`<option value="${b.id}" ${branch===b.id?'selected':''}>${h(b.name)}</option>`).join('')
+const card=(title,value)=>`<div class="card"><small>${title}</small><b>${value}</b></div>`
+const scoped=r=>!branch||r.branch===branch
+function render(){
+ const owner=!data.user.branch
+ const stock=data.stock.filter(scoped),orders=data.orders.filter(scoped),sales=orders.filter(o=>o.status==='Completed')
+ const pending=orders.filter(o=>o.status==='Pending'),low=stock.filter(r=>r.qty<=3)
+ const tabs=['Overview','Orders','Stock','Sales',...(owner?['Branches','Team']:[]),'Activity']
+ let html=`<div class=row><div class=grow><small>${owner?'OWNER':'BRANCH MANAGER'} · ${h(data.user.login)}</small><h1>${label(branch)}</h1></div>
+ ${owner?'<select aria-label="Branch" onchange="branch=+this.value;render()"><option value=0>All branches</option>'+options()+'</select>':''}
+ <button onclick="refresh()">Refresh</button><button onclick="logout()">Sign out</button></div>
+ <nav>${tabs.map(t=>`<button class="${t===tab?'active':''}" onclick="go('${t}')">${t}</button>`).join('')}</nav>`
+ const sum=list=>money(list.reduce((s,o)=>s+o.total,0))
+ if(['Overview','Sales'].includes(tab))html+=`<div class=stats>${card('Sales incl. delivery',sum(sales))}${card('Completed orders',sales.length)}${card('Awaiting confirmation',pending.length)}${card('Units in stock',stock.reduce((s,r)=>s+r.qty,0))}</div>
+ <h2>Branch performance</h2>${data.branches.filter(b=>!branch||b.id===branch).map(b=>{
+ const list=sales.filter(o=>o.branch===b.id)
+ return `<article class=row><b class=grow>${h(b.name)}</b>${list.length} completed · ${stock.filter(r=>r.branch===b.id&&r.qty<=3).length} low or sold out <strong>${sum(list)}</strong></article>`
+ }).join('')}`
+ if(tab==='Overview')html+=`<div class=row><h2 class=grow>Stock alerts</h2><button onclick="go('Stock')">Manage stock →</button></div>${low.map(r=>`<article class=row><div class=grow>${h(r.name)}<small>${label(r.branch)} · ${h(r.sku)}</small></div><span class=tag>${r.qty?r.qty+' left':'Sold out'}</span></article>`).join('')||'Stock levels are healthy.'}`
+ if(tab==='Stock')html+='<p>Set the number of units available across all sizes and colours. Only the owner can change prices.</p>'+stock.map(r=>`<article><form data-action="stock"><b>${h(r.name)}<small>${label(r.branch)} · ${h(r.sku)}</small></b>
+ <input type=hidden name=branch value="${r.branch}"><input type=hidden name=sku value="${h(r.sku)}"><input type=hidden name=previous value="${r.qty}"><input type=hidden name=oldPrice value="${r.price}">
+ <label>Units<input required name=qty type=number min=0 value="${r.qty}"></label><label>RWF per unit<input required name=price type=number min=1 value="${r.price}" ${owner?'':'readonly'}></label><button>Save</button></form></article>`).join('')
+ if(tab==='Orders'||tab==='Sales'){
+ if(tab==='Orders')html+='<p>Confirm to deduct stock. Mark completed when paid and fulfilled. Cancellations and returns restore deducted units.</p><select aria-label="Order status" onchange="filter=this.value;render()">'+['All','Pending','Confirmed','Completed','Cancelled','Returned'].map(s=>`<option ${filter===s?'selected':''}>${s}</option>`).join('')+'</select>'
+ else html+='<h2>Completed sales</h2><p>All time, excluding returns. Totals include delivery.</p>'
+ html+=(tab==='Sales'?sales:orders.filter(o=>filter==='All'||o.status===filter)).map(o=>{
+ const d=o.details
+ const next={Pending:['Confirmed','Cancelled'],Confirmed:['Completed','Cancelled'],Completed:['Returned']}
+ return `<article><div class=row><b class=grow>#${h(o.id.slice(0,8))} · ${label(o.branch)}</b><span class=tag>${o.status}</span><b>${money(o.total)}</b></div>
+ <small>${o.created} UTC · ${h(d.payment)} · ${h(d.delivery)}</small>
+ <p>${h(d.name)} · ${h(d.phone)} · ${h(d.notes)}</p>
+ <p>${d.items.map(i=>h(i.name+' / '+i.size+' / '+i.color)+' · '+money(i.price)).join('<br>')}</p>
+ <div class=row>${(next[o.status]||[]).map(s=>`<button onclick="change('${o.id}',${o.branch},'${s}')">Mark ${s.toLowerCase()}</button>`).join('')}</div></article>`
+ }).join('')||'<article>No orders in this view yet.</article>'
+ }
+ if(tab==='Branches')html+='<h2>Add branch</h2><p>New branches start with zero stock. All locations use the store WhatsApp number and delivery rates.</p><article><form data-action="branch"><label>Branch name<input name=name required maxlength=40></label><label>Pickup address<input name=address required maxlength=160></label><button class=primary>Add branch</button></form></article>'+data.branches.map(b=>`<article><b>${h(b.name)}</b> · ${h(b.address)}</article>`).join('')
+ if(tab==='Team')html+=`<h2>Add branch manager</h2><article><form data-action="admin"><label>Username<input required name=login pattern="[a-z0-9._-]{3,32}" placeholder="e.g. manager01"></label><label>Password<input name=password type=password required minlength=12 maxlength=128 autocomplete=new-password placeholder="12 characters minimum"></label><label>Branch<select name=branch>${options()}</select></label><button class=primary>Add manager</button></form></article>`+data.users.filter(scoped).map(u=>`<article class=row><b class=grow>${h(u.login)}</b>${label(u.branch)} · ${u.active?'Active':'Disabled'}<button onclick="act('access',{login:'${u.login}',branch:${u.branch}})">${u.active?'Disable':'Enable'}</button></article>`).join('')
+ if(tab==='Activity')html+=data.activity.filter(scoped).map(a=>`<article>${h(a.action)}<small>${label(a.branch)} · ${h(a.actor)} · ${a.created} UTC</small></article>`).join('')||'No recent changes.'
+ main.innerHTML=html
+}
+function go(t){tab=t;render()}
+async function logout(){await api('logout');location.replace('/admin')}
+function change(id,branch,status){if(confirm('Mark this order '+status.toLowerCase()+'?'))act('status',{id,branch,status})}
+async function act(action,d){
+ notice.textContent=''
+ await api(action,d)
+ if(action==='branch')branch=0
+ await refresh()
+ notice.textContent=['login','setup'].includes(action)?'':'Changes saved'
+}
+document.addEventListener('submit',async e=>{
+ e.preventDefault()
+ const form=e.target,d=Object.fromEntries(new FormData(form))
+ for(const k of ['branch','price','qty','previous','oldPrice'])if(k in d)d[k]=+d[k]
+ const btn=form.querySelector('button');btn.disabled=true
+ try{await act(form.dataset.action,d)}finally{btn.disabled=false}
+})
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
+start()
+</script></html>
