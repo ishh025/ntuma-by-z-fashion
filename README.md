@@ -21,3 +21,11 @@ Inventory is pooled across sizes and colours for each branch and SKU. The bundle
 
 Orders are saved as pending before WhatsApp opens. Confirm with the customer before marking confirmed. This deducts stock atomically. Mark completed only after payment and fulfillment. Sales include delivery, exclude returns and are not payment processor confirmations. Cancelled confirmed orders and full returns restock items. Pending orders do not reserve stock. Refresh the dashboard to see new orders. Activity shows the latest 200 staff events within your access.
 
+
+## Catalog management
+
+Sign in as owner and open Products. Add a unique SKU or leave it blank for automatic assignment. A SKU stays fixed to preserve stock and order history. Choose a category or create one inline, add up to five pictures and select a cover. Browser uploads are resized to WebP and stored in the Worker database. HTTPS image links stay on their original host. Enter sizes and colours as comma-separated lists. Publish to list the product or leave it hidden to save a draft. Unpublishing preserves previous orders. Previously viewed pictures can remain cached.
+
+Base prices apply to new branches. Changes to the base price also update matching branch prices in the editor. Review all branch rows before saving. Branches start with zero units for new products unless you specify quantities. Branch managers retain their existing stock controls. Categories can be renamed or removed when empty. Storefront controls announcement, headline, subtitle, small heading and accent colour.
+
+The original catalog.json is used only on initial import. Product changes are persistent database records. The local integration test tests/catalog.mjs creates test data. Run only against an isolated Wrangler development instance using TEST_OWNER, TEST_PASSWORD and TEST_PORT.

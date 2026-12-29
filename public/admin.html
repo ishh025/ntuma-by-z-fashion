@@ -15,9 +15,37 @@ form{align-items:end}form b,.grow{flex:1;min-width:165px}form input[type=number]
 #alert{position:sticky;top:0;background:#ffebcf;color:#64210e;z-index:1;text-align:center}#alert:not(:empty){padding:12px}
 .tag{font-size:13px;background:#f4e8db;color:#723820;padding:4px 10px;border-radius:15px}p{overflow-wrap:anywhere}
 @media(max-width:650px){main{margin:20px auto}header{font-size:13px}nav{gap:0}nav button{padding:9px}h1{font-size:30px}article{padding:14px}.card b{font-size:22px}.stats{gap:6px}.stats .card{min-width:130px;padding:12px}form b{min-width:100%}}
+
+[hidden]{display:none!important}
+dialog{padding:0;border:0;width:min(780px,97vw);max-width:97vw;max-height:94dvh;border-radius:16px;color:inherit;background:#fffdf9}
+dialog::backdrop{background:#20101599}
+#itemForm{display:block}
+.editorBar{position:sticky;top:0;padding:12px 22px;background:white;border-bottom:1px solid #e9dfd7;z-index:1}
+.editorBody{padding:20px 24px}
+#itemError:not(:empty){position:sticky;top:80px;background:#ffebcf;padding:10px 24px;z-index:1}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.fields label,.productRow .grow{min-width:0;overflow-wrap:anywhere}
+.fields input,.fields select,textarea,#upload{width:100%;font-size:15px;margin-top:4px}
+textarea{padding:12px;border:1px solid #ddd4cc;border-radius:7px;resize:vertical;color:#251921;font-family:inherit}
+.wide{grid-column:1/-1}
+.thumb{display:grid;place-items:center;background:#f3eee8;width:62px;height:74px;object-fit:cover;border-radius:7px;font-size:12px}
+#photoStrip>div{display:grid;gap:4px}
+#photoStrip button{font-size:12px;padding:4px}
+#photoStrip .thumb{width:105px;height:125px}
+#photoStrip,#upload,.stockLine,.editorBody label.row{margin:14px 0}
+.live{color:#166043;background:#e2f5eb}
+#theme{background:#eee6d5;border-radius:12px;overflow:hidden;overflow-wrap:anywhere}
+#theme section{padding:32px}#theme div{text-align:center;padding:10px;color:white}
+#theme h2{font-size:40px}
+.productRow .grow{flex-basis:180px}
+@media(max-width:620px){
+.fields{grid-template-columns:1fr}.editorBar{padding:8px;gap:6px}.editorBar button{font-size:13px;padding:9px}.editorBar h2{font-size:18px;min-width:0;margin:0}
+.editorBody{padding:14px}.stockLine{gap:6px}.stockLine label{width:48%}.stockLine input[type=number]{width:100%}.productRow{gap:10px}.productRow .grow{flex-basis:60%}
+#itemError:not(:empty){top:53px}
+}
 </style>
 <header><b>NTUMA</b> Store management <a href="/">View shop ↗</a></header><div id="alert" role="alert"></div><main>Loading…</main>
-<script>
+<script src="/manage.js"></script><script>
 const main=document.querySelector('main'),notice=document.querySelector('#alert')
 const h=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const money=x=>x.toLocaleString()+' RWF'
@@ -52,8 +80,8 @@ const scoped=r=>!branch||r.branch===branch
 function render(){
  const owner=!data.user.branch
  const stock=data.stock.filter(scoped),orders=data.orders.filter(scoped),sales=orders.filter(o=>o.status==='Completed')
- const pending=orders.filter(o=>o.status==='Pending'),low=stock.filter(r=>r.qty<=3)
- const tabs=['Overview','Orders','Stock','Sales',...(owner?['Branches','Team']:[]),'Activity']
+ const pending=orders.filter(o=>o.status==='Pending'),low=stock.filter(r=>r.active!==false&&r.qty<=3)
+ const tabs=['Overview','Orders','Stock','Sales',...(owner?['Branches','Team',...(data.products?['Products','Categories','Storefront']:[])]:[]),'Activity']
  let html=`<div class=row><div class=grow><small>${owner?'OWNER':'BRANCH MANAGER'} · ${h(data.user.login)}</small><h1>${label(branch)}</h1></div>
  ${owner?'<select aria-label="Branch" onchange="branch=+this.value;render()"><option value=0>All branches</option>'+options()+'</select>':''}
  <button onclick="refresh()">Refresh</button><button onclick="logout()">Sign out</button></div>
@@ -62,10 +90,10 @@ function render(){
  if(['Overview','Sales'].includes(tab))html+=`<div class=stats>${card('Sales incl. delivery',sum(sales))}${card('Completed orders',sales.length)}${card('Awaiting confirmation',pending.length)}${card('Units in stock',stock.reduce((s,r)=>s+r.qty,0))}</div>
  <h2>Branch performance</h2>${data.branches.filter(b=>!branch||b.id===branch).map(b=>{
  const list=sales.filter(o=>o.branch===b.id)
- return `<article class=row><b class=grow>${h(b.name)}</b>${list.length} completed · ${stock.filter(r=>r.branch===b.id&&r.qty<=3).length} low or sold out <strong>${sum(list)}</strong></article>`
+ return `<article class=row><b class=grow>${h(b.name)}</b>${list.length} completed · ${stock.filter(r=>r.active!==false&&r.branch===b.id&&r.qty<=3).length} low or sold out <strong>${sum(list)}</strong></article>`
  }).join('')}`
  if(tab==='Overview')html+=`<div class=row><h2 class=grow>Stock alerts</h2><button onclick="go('Stock')">Manage stock →</button></div>${low.map(r=>`<article class=row><div class=grow>${h(r.name)}<small>${label(r.branch)} · ${h(r.sku)}</small></div><span class=tag>${r.qty?r.qty+' left':'Sold out'}</span></article>`).join('')||'Stock levels are healthy.'}`
- if(tab==='Stock')html+='<p>Set the number of units available across all sizes and colours. Only the owner can change prices.</p>'+stock.map(r=>`<article><form data-action="stock"><b>${h(r.name)}<small>${label(r.branch)} · ${h(r.sku)}</small></b>
+ if(tab==='Stock')html+='<p>Set the number of units available across all sizes and colours. Only the owner can change prices.</p>'+stock.map(r=>`<article><form data-action="stock"><b>${h(r.name)}${r.active===false?" · Hidden":""}<small>${label(r.branch)} · ${h(r.sku)}</small></b>
  <input type=hidden name=branch value="${r.branch}"><input type=hidden name=sku value="${h(r.sku)}"><input type=hidden name=previous value="${r.qty}"><input type=hidden name=oldPrice value="${r.price}">
  <label>Units<input required name=qty type=number min=0 value="${r.qty}"></label><label>RWF per unit<input required name=price type=number min=1 value="${r.price}" ${owner?'':'readonly'}></label><button>Save</button></form></article>`).join('')
  if(tab==='Orders'||tab==='Sales'){
@@ -84,7 +112,9 @@ function render(){
  if(tab==='Branches')html+='<h2>Add branch</h2><p>New branches start with zero stock. All locations use the store WhatsApp number and delivery rates.</p><article><form data-action="branch"><label>Branch name<input name=name required maxlength=40></label><label>Pickup address<input name=address required maxlength=160></label><button class=primary>Add branch</button></form></article>'+data.branches.map(b=>`<article><b>${h(b.name)}</b> · ${h(b.address)}</article>`).join('')
  if(tab==='Team')html+=`<h2>Add branch manager</h2><article><form data-action="admin"><label>Username<input required name=login pattern="[a-z0-9._-]{3,32}" placeholder="e.g. manager01"></label><label>Password<input name=password type=password required minlength=12 maxlength=128 autocomplete=new-password placeholder="12 characters minimum"></label><label>Branch<select name=branch>${options()}</select></label><button class=primary>Add manager</button></form></article>`+data.users.filter(scoped).map(u=>`<article class=row><b class=grow>${h(u.login)}</b>${label(u.branch)} · ${u.active?'Active':'Disabled'}<button onclick="act('access',{login:'${u.login}',branch:${u.branch}})">${u.active?'Disable':'Enable'}</button></article>`).join('')
  if(tab==='Activity')html+=data.activity.filter(scoped).map(a=>`<article>${h(a.action)}<small>${label(a.branch)} · ${h(a.actor)} · ${a.created} UTC</small></article>`).join('')||'No recent changes.'
+ if(owner&&data.products)html+=catalogPanel()
  main.innerHTML=html
+ if(tab==='Storefront')previewTheme(main.querySelector('form'))
 }
 function go(t){tab=t;render()}
 async function logout(){await api('logout');location.replace('/admin')}
@@ -99,7 +129,7 @@ async function act(action,d){
 document.addEventListener('submit',async e=>{
  e.preventDefault()
  const form=e.target,d=Object.fromEntries(new FormData(form))
- for(const k of ['branch','price','qty','previous','oldPrice'])if(k in d)d[k]=+d[k]
+ for(const k of ['branch','price','qty','oldPrice','id','version',...(form.dataset.action==='stock'?['previous']:[])])if(k in d)d[k]=+d[k]
  const btn=form.querySelector('button');btn.disabled=true
  try{await act(form.dataset.action,d)}finally{btn.disabled=false}
 })

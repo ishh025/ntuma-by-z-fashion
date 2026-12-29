@@ -1,12 +1,13 @@
 import {matchesOwner,ownerReady,ownerSession} from './owner.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,pbkdf2Sync,timingSafeEqual} from 'node:crypto'
-import seed from './catalog.json'
+import {inventory} from './catalog.mjs'
 
 export default {
  fetch(request,env){
   const url=new URL(request.url)
   if(!url.pathname.startsWith('/api/'))return env.ASSETS.fetch(request)
+  if(request.method==='GET'&&/^\/api\/photo\/[a-f0-9-]{36}$/.test(url.pathname))return env.STORE.getByName('ntuma').fetch(request)
   if(request.method!=='POST'||request.headers.get('content-type')!=='application/json'||
      (request.headers.has('origin')&&request.headers.get('origin')!==url.origin))
     return Response.json({error:'Invalid request'},{status:403})
@@ -32,9 +33,11 @@ CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,login TEXT,expiry INTEGE
 CREATE TABLE IF NOT EXISTS stock(branch INTEGER,sku TEXT,qty INTEGER,price INTEGER,PRIMARY KEY(branch,sku));
 CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,branch INTEGER,created TEXT DEFAULT CURRENT_TIMESTAMP,details TEXT,total INTEGER,status TEXT);
 CREATE TABLE IF NOT EXISTS activity(branch INTEGER,actor TEXT,action TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);`)
+const products=inventory({sql,rows,one,run,transaction,check,str})
+this.photo=products.photo
 function addBranch(name,address,first=false){
  const id=run('INSERT INTO branches(name,address) VALUES(?,?)',name,address).lastInsertRowid
- for(const p of seed)run('INSERT INTO stock VALUES(?,?,?,?)',id,p.sku,first?p.stock_qty:0,p.sell_price)
+ for(const p of products.list())run('INSERT INTO stock VALUES(?,?,?,?)',id,p.sku,first?products.initialStock(p.sku):0,p.sell_price)
  return id
 }
 if(!one('SELECT id FROM branches'))transaction(()=>addBranch('Nyanza','Town Center, near Main Market & UNILAK Route',true))
@@ -46,12 +49,7 @@ function account(login,password,branch){
  const salt=token()
  run('INSERT INTO users(login,branch,salt,hash) VALUES(?,?,?,?)',login,branch,salt,hash(password,salt))
 }
-function catalog(branch){
- return seed.map(p=>{
- const {qty,price}=one('SELECT qty,price FROM stock WHERE branch=? AND sku=?',branch,p.sku)
- return {...p,stock_qty:qty,sell_price:price}
- })
-}
+const {catalog}=products
 const attempts=new Map()
 function api(path,d,sid,cookie){
  const secret=env.OWNER_PASSWORD
@@ -93,7 +91,7 @@ function api(path,d,sid,cookie){
  const branches=rows('SELECT * FROM branches ORDER BY id')
  const branch=Number(d.branch||user?.branch||1)
  check(branches.some(b=>b.id===branch),'Branch not found')
- if(path==='catalog')return {branches,products:catalog(branch)}
+ if(path==='catalog')return {branches,products:catalog(branch),settings:products.settings()}
  if(path==='order'){
  check(Array.isArray(d.cart)&&d.cart.length>0&&d.cart.length<=100)
  const products=catalog(branch)
@@ -120,12 +118,13 @@ function api(path,d,sid,cookie){
  }
  check(user,'Sign in again.',401)
  check(owner||branch===user.branch,'Access denied',403)
- const log=msg=>run('INSERT INTO activity(branch,actor,action) VALUES(?,?,?)',branch,user.login,msg)
+ const log=(msg,location=branch)=>run('INSERT INTO activity(branch,actor,action) VALUES(?,?,?)',location,user.login,msg)
  if(path==='dashboard'){
  const scope=owner?0:branch
- return {user,branches:owner?branches:branches.filter(b=>b.id===branch),
+ const items=products.list(),bySku=new Map(items.map(p=>[p.sku,p]))
+ return {user,...(owner?{products:items,categories:products.categories(),settings:products.settings()}:{}),branches:owner?branches:branches.filter(b=>b.id===branch),
  users:owner?rows('SELECT login,branch,active FROM users WHERE branch IS NOT NULL'):[],
- stock:rows('SELECT * FROM stock WHERE ?=0 OR branch=?',scope,scope).map(r=>({...r,name:seed.find(p=>p.sku===r.sku).name})),
+ stock:rows('SELECT * FROM stock WHERE ?=0 OR branch=?',scope,scope).map(r=>({...r,name:bySku.get(r.sku)?.name||r.sku,active:bySku.get(r.sku)?.active})),
  orders:rows('SELECT * FROM orders WHERE ?=0 OR branch=? ORDER BY rowid DESC',scope,scope).map(o=>({...o,details:JSON.parse(o.details)})),
  activity:rows('SELECT * FROM activity WHERE ?=0 OR branch=? ORDER BY rowid DESC LIMIT 200',scope,scope)}
  }
@@ -146,7 +145,10 @@ function api(path,d,sid,cookie){
  run('UPDATE orders SET status=? WHERE id=?',d.status,d.id);log('#'+d.id.slice(0,8)+' • '+d.status)
  }else{
  check(owner,'Owner only',403)
- if(path==='branch'){
+ if(path==='product')products.editProduct(d,branches,log)
+ else if(path==='category')products.editCategory(d,log)
+ else if(path==='customize')products.customize(d,log)
+ else if(path==='branch'){
  const id=addBranch(str(d.name,40),str(d.address,160))
  run('INSERT INTO activity(branch,actor,action) VALUES(?,?,?)',id,user.login,'Branch created')
  }else if(path==='admin'){account(str(d.login,32),d.password,branch);log('Added manager '+d.login)}
@@ -162,9 +164,14 @@ function api(path,d,sid,cookie){
  async fetch(req){
   const headers=new Headers({'Cache-Control':'no-store'})
   try{
-   const body=await req.text()
-   checkSize(body)
    const sid=req.headers.get('cookie')?.match(/(?:^|; )ntuma=([a-f0-9]+)/)?.[1]||''
+   if(req.method==='GET'){
+    const image=this.photo(new URL(req.url).pathname.split('/').pop())
+    if(!image||(!image.active&&this.handle('session',{},sid).user?.branch!==null))return new Response(null,{status:404})
+    return new Response(image.bytes,{headers:{'Content-Type':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':image.active?'public, max-age=3600':'private, no-store'}})
+   }
+   const body=await req.text()
+   checkSize(body,new URL(req.url).pathname)
    const path=new URL(req.url).pathname.slice(5),input=JSON.parse(body)
    const result=this.handle(path,input,sid,id=>{
     headers.set('Set-Cookie','ntuma='+id+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age='+(id?28800:0))
@@ -176,4 +183,4 @@ function api(path,d,sid,cookie){
   }
  }
 }
-function checkSize(body){if(body.length>65536)throw Error('Oversized body')}
+function checkSize(body,path){if(body.length>(path==='/api/product'?2800000:65536))throw Error('Oversized body')}
