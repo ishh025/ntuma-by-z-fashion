@@ -1,21 +1,11 @@
-import {createRemoteJWKSet, jwtVerify} from 'jose'
-import {createHash} from 'node:crypto'
+import {createHash,createHmac,timingSafeEqual} from 'node:crypto'
 
-const googleKeys=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
-// Keep the allowlisted address out of the public repository. This digest is not a secret.
 const allowed='8b5b0b2f2dee263c60950206d1f0a981e9bfc2417b7f7a8e1cdf370772b5eee8'
-export function ownerAddress(payload,nonce,clientId){
- const email=payload.email?.toLowerCase()
- if(!email || payload.email_verified!==true || !nonce || payload.nonce!==nonce ||
-    (payload.azp && payload.azp!==clientId) ||
-    createHash('sha256').update(email).digest('hex')!==allowed)throw Error('Denied')
- return email
-}
-export async function verifyOwner(credential,nonce,clientId){
- if(!clientId||!nonce||typeof credential!=='string')throw Error('Missing credentials')
- const {payload}=await jwtVerify(credential,googleKeys,{
-  algorithms:['RS256'],issuer:['https://accounts.google.com','accounts.google.com'],
-  audience:clientId,requiredClaims:['exp','sub','iat','nonce'],maxTokenAge:'10m'
- })
- return ownerAddress(payload,nonce,clientId)
-}
+
+const digest=value=>createHash('sha256').update(value).digest()
+export const ownerReady=secret=>typeof secret==='string'&&secret.trim().length>=16&&secret.length<=128
+export const matchesOwner=(login,password,secret)=>ownerReady(secret)&&
+  digest(login).toString('hex')===allowed&&timingSafeEqual(digest(password),digest(secret))
+
+// Bind owner sessions to the current Worker secret so password rotation revokes them.
+export const ownerSession=(id,secret)=>'owner:'+createHmac('sha256',secret).update(id).digest('hex')

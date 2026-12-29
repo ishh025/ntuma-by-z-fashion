@@ -1,4 +1,4 @@
-import {verifyOwner} from './owner.mjs'
+import {matchesOwner,ownerReady,ownerSession} from './owner.mjs'
 import {DurableObject} from 'cloudflare:workers'
 import {randomBytes,pbkdf2Sync,timingSafeEqual} from 'node:crypto'
 import seed from './catalog.json'
@@ -53,30 +53,37 @@ function catalog(branch){
  })
 }
 const attempts=new Map()
-function api(path,d,sid,cookie,verifiedOwner){
- function signIn(login){
+function api(path,d,sid,cookie){
+ const secret=env.OWNER_PASSWORD
+ const ready=ownerReady(secret)
+ const lookup=ready&&sid?ownerSession(sid,secret):''
+ function signIn(login,isOwner=false){
   const now=Date.now(),id=token()
-  run('DELETE FROM sessions WHERE expiry<=? OR id=?',now,sid)
-  run('INSERT INTO sessions VALUES(?,?,?)',id,login,now+28800000)
+  run('DELETE FROM sessions WHERE expiry<=? OR id IN (?,?)',now,sid,lookup)
+  run('INSERT INTO sessions VALUES(?,?,?)',isOwner?ownerSession(id,secret):id,login,now+28800000)
   cookie(id)
   return {}
  }
- const user=one('SELECT u.login,u.branch FROM users u JOIN sessions s USING(login) WHERE u.active AND s.id=? AND expiry>?',sid,Date.now())
- if(path==='session')return {user,googleClientId:env.GOOGLE_CLIENT_ID||null}
- if(path==='setup')check(false,'Owner setup has been retired.',403)
- if(path==='google'){
-  check(verifiedOwner,'Google verification required.',403)
-  const previous=one('SELECT login FROM users WHERE branch IS NULL')
-  check(!previous||previous.login===verifiedOwner,'An owner is already registered.',409)
-  if(!previous)run('INSERT INTO users(login,branch) VALUES(?,NULL)',verifiedOwner)
-  return signIn(verifiedOwner)
- }
- if(path==='logout'){run('DELETE FROM sessions WHERE id=?',sid);cookie('');return {}}
+ const user=one(`SELECT u.login,u.branch FROM users u JOIN sessions s USING(login)
+  WHERE u.active AND expiry>? AND ((u.branch IS NOT NULL AND s.id=?) OR
+  (u.branch IS NULL AND s.id=? AND s.id<>''))`,Date.now(),sid,lookup)
+ if(path==='session')return {user,ownerReady:ready}
+ if(path==='setup'||path==='google')check(false,'Use staff sign in.',403)
+ if(path==='logout'){run('DELETE FROM sessions WHERE id IN (?,?)',sid,lookup);cookie('');return {}}
  if(path==='login'){
- const login=str(d.login,32)
+ const login=str(d.login,254).toLowerCase()
+ check(typeof d.password==='string'&&d.password.length<=128)
  const now=Date.now(),tries=(attempts.get(login)||[]).filter(t=>t>now-60000)
  check(tries.length<8,'Please wait one minute before trying again.',429)
  attempts.set(login,[...tries,now])
+ if(login.includes('@')){
+  check(matchesOwner(login,d.password,secret),'Check your email and password.',401)
+  const previous=one('SELECT login FROM users WHERE branch IS NULL')
+  check(!previous||previous.login===login,'An owner is already registered.',409)
+  if(!previous)run('INSERT INTO users(login,branch) VALUES(?,NULL)',login)
+  attempts.delete(login)
+  return signIn(login,true)
+ }
  const u=one('SELECT * FROM users WHERE login=? AND active=1 AND branch IS NOT NULL',login)
  check(u&&timingSafeEqual(hash(d.password,u.salt),u.hash),'Check your login and password.',401)
  attempts.delete(login)
@@ -159,21 +166,9 @@ function api(path,d,sid,cookie,verifiedOwner){
    checkSize(body)
    const sid=req.headers.get('cookie')?.match(/(?:^|; )ntuma=([a-f0-9]+)/)?.[1]||''
    const path=new URL(req.url).pathname.slice(5),input=JSON.parse(body)
-   let verifiedOwner,nonce
-   if(path==='session'&&this.env.GOOGLE_CLIENT_ID){
-    nonce=randomBytes(32).toString('hex')
-    headers.append('Set-Cookie','__Host-ntuma_nonce='+nonce+'; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=900')
-   }
-   if(path==='google'){
-    const challenge=req.headers.get('cookie')?.match(/(?:^|; )__Host-ntuma_nonce=([a-f0-9]{64})(?:;|$)/)?.[1]
-    try{verifiedOwner=await verifyOwner(input.credential,challenge,this.env.GOOGLE_CLIENT_ID)}
-    catch{return Response.json({error:'Owner verification failed. Check the Google account or reload and try again.'},{status:403,headers})}
-   }
    const result=this.handle(path,input,sid,id=>{
     headers.set('Set-Cookie','ntuma='+id+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age='+(id?28800:0))
-   },verifiedOwner)
-   if(nonce)result.nonce=nonce
-   if(verifiedOwner)headers.append('Set-Cookie','__Host-ntuma_nonce=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+   })
    return Response.json(result,{headers})
   }catch(e){
    if(!e.status)console.error(e.name)

@@ -30,30 +30,16 @@ async function api(path,body={}){
 }
 window.onunhandledrejection=e=>notice.textContent=e.reason.message
 async function start(){
- const {user,googleClientId,nonce}=await api('session')
+ const {user,ownerReady}=await api('session')
  if(user)return refresh()
  main.innerHTML=`<article class="auth"><h1>Staff sign in</h1>
- <h2>Store owner</h2><div id="googleLogin" role="status"></div>
- <hr style="margin:26px 0;border:0;border-top:1px solid #ddd4cc">
- <h2>Branch manager</h2>
+ <p>Owners use their email address. Branch managers use their username.</p>
+ ${ownerReady?'':'<p role="status">Owner sign-in is waiting for password configuration in Cloudflare.</p>'}
  <form data-action="login">
- <label>Username<input name=login required autocomplete=username pattern="[a-z0-9._-]{3,32}"></label>
+ <label>Email or username<input name=login required autocomplete=username autocapitalize=none spellcheck=false maxlength=254></label>
  <label>Password<input name=password type=password minlength=12 maxlength=128 required autocomplete=current-password></label>
  <button class="primary">Sign in</button></form></article>`
- const box=document.querySelector('#googleLogin')
- if(!googleClientId||!nonce){box.textContent='Google sign-in is awaiting configuration.';return}
- box.textContent='Loading Google sign-in…'
- const script=document.createElement('script')
- script.src='https://accounts.google.com/gsi/client'
- script.onerror=()=>box.textContent='Unable to load Google sign-in. Reload to retry.'
- script.onload=()=>{
-  google.accounts.id.initialize({client_id:googleClientId,nonce,auto_select:false,
-   callback:async ({credential})=>{await api('google',{credential});notice.textContent='';await refresh()}})
-  box.replaceChildren()
-  google.accounts.id.renderButton(box,{theme:'outline',size:'large',width:Math.min(box.clientWidth,350)})
  }
- document.head.append(script)
-}
 async function refresh(){
  data=await api('dashboard')
  if(data.user.branch)branch=data.user.branch
