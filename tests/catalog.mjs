@@ -16,7 +16,7 @@ await post('login',{login:process.env.TEST_OWNER,password})
 const dashboard=()=>post('dashboard')
 const before=await dashboard()
 const product={name:'Test '+sku,version:0,sku,newCategory:'Category '+sku,active:false,images:[],sell_price:2999,
- inventory:before.branches.map(b=>({branch:b.id,qty:3,price:3000}))}
+ inventory:before.branches.filter(b=>!b.independent).map(b=>({branch:b.id,qty:3,price:3000}))}
 await post('product',product)
 const catalog=async()=> (await post('catalog')).products.find(p=>p.sku===sku)
 assert(!await catalog())
@@ -41,7 +41,7 @@ assert(!await catalog())
 await post('order',{...order,id:randomUUID()},400)
 await post('status',{id:order.id,branch:1,status:'Confirmed'})
 await post('status',{id:order.id,branch:1,status:'Cancelled'})
-await post('branch',{name:'Branch '+sku,address:'Local'})
+await post('branch',{mode:'shared',name:'Branch '+sku,address:'Local'})
 const after=await dashboard()
 assert(after.stock.some(s=>s.sku===sku&&s.branch===after.branches.at(-1).id&&s.qty===0&&s.price===2999))
 assert.equal(after.stock.find(s=>s.branch===1&&s.sku===sku).qty,5)

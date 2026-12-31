@@ -27,7 +27,10 @@ export class Store extends DurableObject {
   const transaction=fn=>ctx.storage.transactionSync(fn)
   const hash=(password,salt)=>pbkdf2Sync(password,salt,100000,32,'sha256')
 const token=()=>randomBytes(24).toString('hex')
-sql.exec(`CREATE TABLE IF NOT EXISTS branches(id INTEGER PRIMARY KEY,name TEXT UNIQUE,address TEXT);
+sql.exec(`CREATE TABLE IF NOT EXISTS profiles(branch INTEGER PRIMARY KEY,details TEXT);
+CREATE TABLE IF NOT EXISTS rights(login TEXT PRIMARY KEY,role TEXT);
+CREATE TABLE IF NOT EXISTS independent(branch INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS branches(id INTEGER PRIMARY KEY,name TEXT UNIQUE,address TEXT);
 CREATE TABLE IF NOT EXISTS users(login TEXT PRIMARY KEY,branch INTEGER,salt TEXT,hash BLOB,active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,login TEXT,expiry INTEGER);
 CREATE TABLE IF NOT EXISTS stock(branch INTEGER,sku TEXT,qty INTEGER,price INTEGER,PRIMARY KEY(branch,sku));
@@ -89,10 +92,16 @@ function api(path,d,sid,cookie){
  return signIn(login)
  }
  const owner=user?.branch===null
- const branches=rows('SELECT * FROM branches ORDER BY id')
+ const role=user&&one('SELECT role FROM rights WHERE login=?',user.login)?.role||'manager'
+ if(user)user.role=role
+ const lead=role==='super',team=owner||lead
+ const branches=rows('SELECT * FROM branches ORDER BY id').map(b=>({...b,independent:!!one('SELECT 1 FROM independent WHERE branch=?',b.id)}))
  const branch=Number(d.branch||user?.branch||1)
- check(branches.some(b=>b.id===branch),'Branch not found')
- if(path==='catalog')return {branches,products:catalog(branch),settings:products.settings(branch)}
+ const shop=branches.find(b=>b.id===branch)
+ check(shop,'Shop not found')
+ const profile=id=>JSON.parse(one('SELECT details FROM profiles WHERE branch=?',id)?.details||'null')||
+  {channel:'WhatsApp',contact:'250795120538',orders:'250795120538',hours:'',custom:'',switching:false,version:0}
+ if(path==='catalog')return {branches,profile:profile(branch),products:catalog(branch),settings:products.settings(branch)}
  if(path==='order'){
  check(Array.isArray(d.cart)&&d.cart.length>0&&d.cart.length<=100)
  const products=catalog(branch)
@@ -115,7 +124,7 @@ function api(path,d,sid,cookie){
  run("INSERT OR IGNORE INTO orders(id,branch,details,total,status) VALUES(?,?,?,?,'Pending')",id,branch,details,total)
  const prior=one('SELECT * FROM orders WHERE id=?',id)
  check(prior.details===details&&prior.branch===branch,'Order reference already used.')
- return {id,total}
+ return {id,total,orders:profile(branch).orders}
  }
  check(user,'Sign in again.',401)
  check(owner||branch===user.branch,'Access denied',403)
@@ -124,8 +133,8 @@ function api(path,d,sid,cookie){
  if(path==='dashboard'){
  const scope=owner?0:branch
  const items=products.list(target),bySku=new Map(branches.flatMap(b=>products.list(b.id).map(p=>[b.id+":"+p.sku,p])))
- return {user,products:items,categories:products.categories(target),settings:products.settings(target),branches:owner?branches:branches.filter(b=>b.id===branch),
- users:owner?rows('SELECT login,branch,active FROM users WHERE branch IS NOT NULL'):[],
+ return {user,profiles:(owner?branches:[shop]).map(b=>({branch:b.id,...profile(b.id)})),products:items,categories:products.categories(target),settings:products.settings(target),branches:owner?branches:branches.filter(b=>b.id===branch),
+ users:team?rows(`SELECT login,branch,active,coalesce(role,'manager') role FROM users LEFT JOIN rights USING(login) WHERE branch IS NOT NULL AND (?=0 OR branch=?)`,scope,scope):[],
  stock:rows('SELECT * FROM stock WHERE ?=0 OR branch=?',scope,scope).map(r=>({...r,name:bySku.get(r.branch+":"+r.sku)?.name||r.sku,active:bySku.get(r.branch+":"+r.sku)?.active})),
  orders:rows('SELECT * FROM orders WHERE ?=0 OR branch=? ORDER BY rowid DESC',scope,scope).map(o=>({...o,details:JSON.parse(o.details)})),
  activity:rows('SELECT * FROM activity WHERE ?=0 OR branch=? ORDER BY rowid DESC LIMIT 200',scope,scope)}
@@ -146,15 +155,69 @@ function api(path,d,sid,cookie){
  }
  run('UPDATE orders SET status=? WHERE id=?',d.status,d.id);log('#'+d.id.slice(0,8)+' • '+d.status)
  }else{
- if(!['product','category','customize'].includes(path))check(owner,'Owner only',403)
- if(path==='product')products.editProduct(d,target?branches.filter(b=>b.id===target):branches,log,target)
+ if(path==='profile'){
+  check(team||role==='contacts','Shop profile permission required.',403)
+  const prev=profile(branch)
+  check(prev.version===d.version,'Shop changed. Refresh and try again.',409)
+  const channel=d.channel
+  check(['WhatsApp','Email','Phone','Custom','Off'].includes(channel))
+  const phone=v=>{
+   const n=str(v,40).replace(/[ +()-]/g,'')
+   check(/^[1-9][0-9]{6,14}$/.test(n),'Include country code, for example +250 7XX XXX XXX.')
+   return n
+  }
+  let contact='',custom=''
+  if(['WhatsApp','Phone'].includes(channel))contact=phone(d.contact)
+  if(channel==='Email'){
+   contact=str(d.contact,254)
+   check(/^[a-z0-9._+-]+@[a-z0-9.-]+[.][a-z]{2,}$/i.test(contact),'Enter a valid email address.')
+  }
+  if(channel==='Custom'){
+   custom=str(d.custom,36)
+   const url=new URL(str(d.contact,500))
+   check(url.protocol==='https:'&&!url.username&&!url.password,'Enter a public HTTPS link.')
+   contact=url.href
+  }
+  const next={channel,contact,custom,hours:d.hours?str(d.hours,160):'',orders:d.orders?phone(d.orders):'',switching:owner?d.switching==='on':prev.switching,version:prev.version+1}
+  run('UPDATE branches SET name=?,address=? WHERE id=?',str(d.name,40),str(d.address,160),branch)
+  run('INSERT OR REPLACE INTO profiles VALUES(?,?)',branch,JSON.stringify(next))
+  log('Updated shop profile and contacts')
+  return {}
+ }
+ if(!['product','category','customize'].includes(path))check(owner||(lead&&['admin','access','role'].includes(path)),'Owner only',403)
+ function setRole(login){
+  const next=d.role||'manager'
+  check(['manager','contacts','super'].includes(next))
+  const member=one('SELECT * FROM users LEFT JOIN rights USING(login) WHERE login=? AND branch=?',login,branch)
+  check(member&&(owner||(member.role!=='super'&&next!=='super')),'Only the platform owner can manage shop super admins.',403)
+  run('INSERT OR REPLACE INTO rights VALUES(?,?)',login,next)
+  log(login+' • '+next)
+ }
+ if(path==='role'){setRole(str(d.login));return {}}
+ if(path==='separate'){
+  check(!shop.independent)
+  run('INSERT OR IGNORE INTO local_items SELECT ?,sku,category_id,details,version FROM products',branch)
+  run('INSERT OR IGNORE INTO local_categories SELECT ?,id,name FROM categories',branch)
+  run('INSERT OR IGNORE INTO local_settings VALUES(?,?)',branch,JSON.stringify(products.settings(branch)))
+  run('INSERT INTO independent VALUES(?)',branch)
+  log('Separated shop catalog')
+  return {}
+ }
+ if(path==='product')products.editProduct(d,target?branches.filter(b=>b.id===target):branches.filter(b=>!b.independent),log,target)
  else if(path==='category')products.editCategory(d,log,target)
  else if(path==='customize')products.customize(d,log,target)
  else if(path==='branch'){
  const id=addBranch(str(d.name,40),str(d.address,160))
+ if(d.mode!=='shared'){
+  run('INSERT INTO independent VALUES(?)',id)
+  run('DELETE FROM stock WHERE branch=?',id)
+  run('INSERT INTO local_settings VALUES(?,?)',id,JSON.stringify({...products.settings(),title:str(d.name,40).slice(0,35),version:1}))
+ }
+ run('INSERT INTO profiles VALUES(?,?)',id,JSON.stringify({channel:'Off',orders:'',contact:'',custom:'',hours:'',switching:false,version:0}))
  run('INSERT INTO activity(branch,actor,action) VALUES(?,?,?)',id,user.login,'Branch created')
- }else if(path==='admin'){const login=str(d.login,254).toLowerCase();account(login,d.password,branch);log('Added manager '+login)}
+ }else if(path==='admin'){const login=str(d.login,254).toLowerCase();account(login,d.password,branch);setRole(login);log('Added manager '+login)}
  else if(path==='access'){
+ check(owner||!one("SELECT 1 FROM rights WHERE login=? AND role='super'",str(d.login)),'Owner only',403)
  check(run('UPDATE users SET active=1-active WHERE login=? AND branch=?',str(d.login),branch).changes)
  run('DELETE FROM sessions WHERE login=?',d.login);log('Changed access for '+d.login)
  }else check(false)

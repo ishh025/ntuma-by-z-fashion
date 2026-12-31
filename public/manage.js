@@ -77,7 +77,7 @@ async function compress(file){
 function editItem(index){
  const p=data.products[index]||{images:[],version:0},creating=!p.version
  const images=p.images.slice()
- const stock=data.branches.filter(b=>!branch||b.id===branch).map(b=>data.stock.find(r=>r.branch===b.id&&r.sku===p.sku)||{branch:b.id,qty:0,price:''})
+ const stock=data.branches.filter(b=>branch?b.id===branch:!b.independent).map(b=>data.stock.find(r=>r.branch===b.id&&r.sku===p.sku)||{branch:b.id,qty:0,price:''})
  editor.innerHTML=`<form id=itemForm>
  <div class="row editorBar"><h2 id=editorTitle class=grow>${creating?'New product':'Edit product'}</h2><button type=button id=cancel>Cancel</button><button id=saveItem class=primary>Save product</button></div>
  <div id=itemError role=alert></div>
