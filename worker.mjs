@@ -44,8 +44,9 @@ if(!one('SELECT id FROM branches'))transaction(()=>addBranch('Nyanza','Town Cent
 function check(ok,message='Invalid request',code=400){if(!ok)throw Object.assign(new Error(message),{status:code})}
 function str(value,max=100){check(typeof value==='string'&&value.trim()&&value.length<=max);return value.trim()}
 function account(login,password,branch){
- check(/^[a-z0-9._-]{3,32}$/.test(login),'Use 3–32 lowercase letters, numbers, dots, underscores or hyphens.')
+ check(/^[a-z0-9._-]{3,32}$/.test(login),'Choose 3–32 characters. Use letters, numbers, dots, underscores or hyphens without spaces.')
  check(typeof password==='string'&&password.trim().length>0&&password.length>=12&&password.length<=128,'Use a password of 12–128 characters.')
+ check(!one('SELECT 1 FROM users WHERE login=?',login),'That username is taken. Try another or check the Team list.',409)
  const salt=token()
  run('INSERT INTO users(login,branch,salt,hash) VALUES(?,?,?,?)',login,branch,salt,hash(password,salt))
 }
@@ -152,7 +153,7 @@ function api(path,d,sid,cookie){
  else if(path==='branch'){
  const id=addBranch(str(d.name,40),str(d.address,160))
  run('INSERT INTO activity(branch,actor,action) VALUES(?,?,?)',id,user.login,'Branch created')
- }else if(path==='admin'){account(str(d.login,32),d.password,branch);log('Added manager '+d.login)}
+ }else if(path==='admin'){const login=str(d.login,254).toLowerCase();account(login,d.password,branch);log('Added manager '+login)}
  else if(path==='access'){
  check(run('UPDATE users SET active=1-active WHERE login=? AND branch=?',str(d.login),branch).changes)
  run('DELETE FROM sessions WHERE login=?',d.login);log('Changed access for '+d.login)

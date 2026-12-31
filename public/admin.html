@@ -112,7 +112,7 @@ function render(){
  }).join('')||'<article>No orders in this view yet.</article>'
  }
  if(tab==='Branches')html+='<h2>Add branch</h2><p>New branches start with zero stock. All locations use the store WhatsApp number and delivery rates.</p><article><form data-action="branch"><label>Branch name<input name=name required maxlength=40></label><label>Pickup address<input name=address required maxlength=160></label><button class=primary>Add branch</button></form></article>'+data.branches.map(b=>`<article><b>${h(b.name)}</b> · ${h(b.address)}</article>`).join('')
- if(tab==='Team')html+=`<h2>Add branch manager</h2><article><form data-action="admin"><label>Username<input required name=login pattern="[a-z0-9._-]{3,32}" placeholder="e.g. manager01"></label><label>Password<input name=password type=password required minlength=12 maxlength=128 autocomplete=new-password placeholder="12 characters minimum"></label><label>Branch<select name=branch>${options()}</select></label><button class=primary>Add manager</button></form></article>`+data.users.filter(scoped).map(u=>`<article class=row><b class=grow>${h(u.login)}</b>${label(u.branch)} · ${u.active?'Active':'Disabled'}<button onclick="act('access',{login:'${u.login}',branch:${u.branch}})">${u.active?'Disable':'Enable'}</button></article>`).join('')
+ if(tab==='Team')html+=`<h2>Add branch manager</h2><article><p id="managerHelp">Usernames ignore capitalization. Use 3–32 letters or numbers, with dots, underscores or hyphens. Passwords need at least 12 characters.</p><form data-action="admin"><label>Username<input required name=login maxlength=254 autocomplete=off autocapitalize=none spellcheck=false aria-describedby="managerHelp managerHint" oninput="managerHintText(this)" placeholder="e.g. Test"></label><label>Password<input name=password type=password required minlength=12 maxlength=128 autocomplete=new-password placeholder="12 characters minimum"></label><label>Branch<select name=branch>${options()}</select></label><button class=primary>Add manager</button></form><small id="managerHint" role="status"></small></article>`+data.users.filter(scoped).map(u=>`<article class=row><b class=grow>${h(u.login)}</b>${label(u.branch)} · ${u.active?'Active':'Disabled'}<button onclick="act('access',{login:'${u.login}',branch:${u.branch}})">${u.active?'Disable':'Enable'}</button></article>`).join('')
  if(tab==='Activity')html+=data.activity.filter(scoped).map(a=>`<article>${h(a.action)}<small>${label(a.branch)} · ${h(a.actor)} · ${a.created} UTC</small></article>`).join('')||'No recent changes.'
  if(data.products&&['Products','Categories','Storefront'].includes(tab))html+=`<p><b>${branch?label(branch):'Shared catalog'}</b> · ${branch?'Changes apply only to this branch.':'Branch edits take priority. Select a branch above to manage its individual listings and design.'}</p>`+catalogPanel()
  main.innerHTML=html
@@ -121,18 +121,29 @@ function render(){
 function go(t){tab=t;render()}
 async function logout(){await api('logout');location.replace('/admin')}
 function change(id,branch,status){if(confirm('Mark this order '+status.toLowerCase()+'?'))act('status',{id,branch,status})}
+function managerHintText(input){
+ const login=input.value.trim().toLowerCase()
+ const error=!/^[a-z0-9._-]{3,32}$/.test(login)?'Try a username like test or test.01 without spaces (3–32 characters).':
+ data.users.some(u=>u.login===login)?'That username is taken. Try another or check the Team list.':''
+ document.getElementById('managerHint').textContent=error||'Sign-in username • '+login
+ return !error
+}
 async function act(action,d){
  notice.textContent=''
  if(['category','customize'].includes(action))d.branch=branch
  await api(action,d)
  if(action==='branch')branch=0
  await refresh()
- notice.textContent=action==='login'?'':'Changes saved'
+ notice.textContent=action==='login'?'':action==='admin'?'Added '+d.login+' to '+data.branches.find(b=>b.id===d.branch).name+'.':'Changes saved'
 }
 document.addEventListener('submit',async e=>{
  e.preventDefault()
  const form=e.target,d=Object.fromEntries(new FormData(form))
  for(const k of ['branch','price','qty','oldPrice','id','version',...(form.dataset.action==='stock'?['previous']:[])])if(k in d)d[k]=+d[k]
+ if(form.dataset.action==='admin'){
+  if(!managerHintText(form.elements.login)){form.elements.login.focus();return}
+  d.login=d.login.trim().toLowerCase()
+ }
  const btn=form.querySelector('button');btn.disabled=true
  try{await act(form.dataset.action,d)}finally{btn.disabled=false}
 })
